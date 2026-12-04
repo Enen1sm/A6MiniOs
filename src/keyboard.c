@@ -26,13 +26,21 @@ int keyboard_poll(void) {
     uint8_t sc = inb(KBD_DATA);
     if (st & 0x20) return -1;               
  
-    if (sc == 0xE0) { ext = 1; return -1; } 
+    if (sc == 0xE0) { ext = 1; return -1; }
     if (ext) {
         ext = 0;
-        if (sc == 0x4B) return KEY_LEFT;
-        if (sc == 0x4D) return KEY_RIGHT;
+        switch (sc) {
+        case 0x4B: return KEY_LEFT;
+        case 0x4D: return KEY_RIGHT;
+        case 0x48: return KEY_UP;
+        case 0x50: return KEY_DOWN;
+        case 0x49: return KEY_PGUP;
+        case 0x51: return KEY_PGDN;
+        case 0x47: return KEY_HOME;
+        case 0x4F: return KEY_END;
+        }
         return -1;
-    } 
+    }
  
     if (sc & 0x80) {                        
         uint8_t k = sc & 0x7F;
@@ -42,6 +50,17 @@ int keyboard_poll(void) {
  
     if (sc == 0x2A || sc == 0x36) { shift = 1; return -1; }
     if (sc == 0x3A)               { caps ^= 1; return -1; }
+
+    /* klaster navigasi (sebagian keyboard tidak mengirim prefix E0) */
+    switch (sc) {
+    case 0x48: return KEY_UP;
+    case 0x50: return KEY_DOWN;
+    case 0x49: return KEY_PGUP;
+    case 0x51: return KEY_PGDN;
+    case 0x47: return KEY_HOME;
+    case 0x4F: return KEY_END;
+    }
+
     if (sc >= sizeof(normal))     return -1;
  
     char c = normal[sc];

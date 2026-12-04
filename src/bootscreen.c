@@ -120,7 +120,7 @@ void bootscreen_show(uint32_t magic) {
     rule('=');
 
     console_set_color(COLOR_WARN);
-    kprintf("Ketik 'help' untuk daftar perintah\n");
+    kprintf("Ketik 'help' untuk daftar perintah  |  Up/Down atau PgUp/PgDn: gulir\n");
 
     console_set_color(COLOR_OK);
     kprintf("MiniOS [user]> ");

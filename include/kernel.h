@@ -31,6 +31,13 @@ void console_set_color(uint8_t c);
 void console_status_bar(const char *text);
 void kprintf(const char *fmt, ...);
 
+/* Scrollback tampilan VGA (bukan riwayat terminal serial). */
+void console_scroll_lines(int lines);
+void console_scroll_page(int dir);
+void console_scroll_top(void);
+void console_scroll_bottom(void);
+bool console_is_scrolled(void);
+
 size_t strlen(const char *s);
 int strcmp(const char *a, const char *b);
 char *strncpy(char *d, const char *s, size_t n);
