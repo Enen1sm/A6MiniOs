@@ -8,11 +8,10 @@
  *  tidak pernah sleep. Karena itu satu-satunya hal yang membuat mereka
  *  bergantian adalah scheduler Round Robin (preempt tiap quantum habis).
  *
- *  Setiap thread mencetak SATU BARIS di awal setiap gilirannya:
- *     [waktu ms] thread X sedang jalan  (giliran N, CPU terpakai M ms)
- *  Thread berhenti sendiri setelah memakai CPU sebanyak jatahnya
- *  (budget_*), jadi jumlah giliran selalu pasti walau komputernya cepat
- *  atau lambat.
+ *  Setiap thread menambah SATU BARIS TABEL di awal setiap gilirannya,
+ *  dan satu baris lagi (STATUS = SELESAI) saat pekerjaannya tuntas:
+ *
+ *    | WAKTU | THREAD | GILIRAN | CPU TERPAKAI | STATUS |
  * ================================================================ */
 
 #define MS_PER_TICK  (1000 / TIMER_HZ)
@@ -36,10 +35,27 @@ static uint32_t demo_start_tick;
 static uint32_t demo_quantum;            /* quantum OS saat demo dimulai */
 static uint32_t sort_buf[SORT_N];
 static volatile uint32_t fib_sink;       /* agar hitungan Fibonacci tidak dibuang compiler */
+static volatile uint32_t result_a, result_b;   /* hasil kerja, dicetak setelah tabel */
+
+#define TABLE_LINE "+----------+--------+---------+--------------+---------+\n"
 
 /* ---- alat bantu ---- */
 
-/* Cetak satu baris kalau thread ini baru mulai giliran baru.
+/* Satu baris tabel. turn = 0 berarti kolom GILIRAN diisi "-". */
+static void print_row(uint8_t color, char letter, uint32_t turn,
+                      uint32_t cpu_ticks, const char *status) {
+    uint32_t f = irq_save();           /* satu baris utuh, tidak terpotong preempt */
+    console_set_color(color);
+    kprintf("| %5u ms |   %c    |",
+            (timer_ticks() - demo_start_tick) * MS_PER_TICK, letter);
+    if (turn) kprintf("  %4u   |", turn);
+    else      kprintf("  %4s   |", "-");
+    kprintf(" %8u ms  | %-7s |\n", cpu_ticks * MS_PER_TICK, status);
+    console_set_color(COLOR_NORMAL);
+    irq_restore(f);
+}
+
+/* Cetak baris kalau thread ini baru mulai giliran baru.
  * Selama satu giliran thread memakai tepat 'quantum' tick, jadi nomor
  * giliran = CPU yang sudah dipakai / quantum + 1. */
 static void say_turn(char letter, uint8_t color, uint32_t *last_turn) {
@@ -47,22 +63,7 @@ static void say_turn(char letter, uint8_t color, uint32_t *last_turn) {
     uint32_t turn = used / demo_quantum + 1;
     if (turn == *last_turn) return;
     *last_turn = turn;
-
-    uint32_t f = irq_save();           /* satu baris utuh, tidak terpotong preempt */
-    console_set_color(color);
-    kprintf("  [%6u ms] thread %c sedang jalan  (giliran %u, CPU terpakai %u ms)\n",
-            (timer_ticks() - demo_start_tick) * MS_PER_TICK, letter, turn,
-            used * MS_PER_TICK);
-    console_set_color(COLOR_NORMAL);
-    irq_restore(f);
-}
-
-static void say_done(uint8_t color, const char *what, uint32_t value) {
-    uint32_t f = irq_save();
-    console_set_color(color);
-    kprintf("  [%6u ms] %s %u\n", (timer_ticks() - demo_start_tick) * MS_PER_TICK, what, value);
-    console_set_color(COLOR_NORMAL);
-    irq_restore(f);
+    print_row(color, letter, turn, used, "");
 }
 
 static void thread_finished(void) {
@@ -90,7 +91,8 @@ static void task_a(void) {
         fib_sink = fib(n);
         rounds++;
     }
-    say_done(COLOR_TITLE, "thread A selesai: Fibonacci dihitung sebanyak", rounds);
+    result_a = rounds;
+    print_row(COLOR_TITLE, 'A', 0, thread_current_cpu_ticks(), "SELESAI");
     thread_finished();
 }
 
@@ -115,7 +117,8 @@ static void task_b(void) {
         }
         lists++;
     }
-    say_done(COLOR_WARN, "thread B selesai: daftar 600 angka diurutkan sebanyak", lists);
+    result_b = lists;
+    print_row(COLOR_WARN, 'B', 0, thread_current_cpu_ticks(), "SELESAI");
     thread_finished();
 }
 
@@ -132,7 +135,9 @@ void sched_demo_run(void) {
     kprintf("  B : mengurutkan %d angka acak  (selesai setelah CPU terpakai %u ms)\n", SORT_N, budget_b * MS_PER_TICK);
     kprintf("Quantum OS: %u tick x %u ms = %u ms (ubah dengan perintah: quantum <tick>)\n",
             demo_quantum, MS_PER_TICK, demo_quantum * MS_PER_TICK);
-    kprintf("Satu baris = satu giliran CPU:\n");
+    kprintf(TABLE_LINE);
+    kprintf("| WAKTU    | THREAD | GILIRAN | CPU TERPAKAI | STATUS  |\n");
+    kprintf(TABLE_LINE);
 
     scheduler_reap("demo_A");          /* buang catatan demo sebelumnya dari "ps" */
     scheduler_reap("demo_B");
@@ -149,8 +154,12 @@ void sched_demo_run(void) {
         thread_block();                /* tidur sampai thread demo terakhir selesai */
     irq_restore(f);
 
-    if (created == 0)
+    kprintf(TABLE_LINE);
+    if (created == 0) {
         kprintf("Gagal membuat thread demo (tabel thread penuh).\n");
-    else
-        kprintf("Semua thread selesai. Ketik 'ps' untuk melihat status akhirnya.\n");
+        return;
+    }
+    kprintf("Hasil: A menghitung Fibonacci %u kali, B mengurutkan %d angka %u kali.\n",
+            result_a, SORT_N, result_b);
+    kprintf("Semua thread selesai. Ketik 'ps' untuk melihat status akhirnya.\n");
 }
