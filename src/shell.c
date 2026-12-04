@@ -118,7 +118,7 @@ static const cmd_t cmds[] = {
     { "quantum",   "lihat/ubah quantum: quantum [tick]", cmd_quantum },
     { "schedtest", "demo Round Robin 2 thread (pakai quantum saat ini)", cmd_schedtest },
     {"mem",        "memori heap (mem test, mem map)", cmd_mem },
-    { "pet",       "hewan peliharaan di status bar (pet [feed|status|stop])", cmd_pet },
+    { "pet",       "maskot status bar (pet [feed|status|stop|on|off])", cmd_pet },
     { "deadlock",  "demo deadlock (deadlock demo | deadlock fix)", cmd_deadlock },
     { "race",      "demo race condition (race nolock|lock|status)", cmd_race },
     { "ticktest",  "uji 1 tick = 10 ms dengan stopwatch: ticktest [detik]", cmd_ticktest },
