@@ -12,6 +12,8 @@
 #define LINE_MAX 128
 #define MAX_ARGS 8
 
+void thread_demo_run(void);
+
 /* Baca satu byte serial, tunggu maksimal 'spins' kali poll. */
 static int serial_getc(uint32_t spins) {
     while (spins--) {
@@ -137,6 +139,7 @@ static void cmd_write(int argc, char **argv);
 static void cmd_update(int argc, char **argv);
 static void cmd_cat(int argc, char **argv);
 static void cmd_rm(int argc, char **argv);
+static void cmd_thdemo(int argc, char **argv);
 
 static const cmd_t cmds[] = {
     { "help",    "tampilkan daftar perintah", cmd_help    },
@@ -148,6 +151,7 @@ static const cmd_t cmds[] = {
     { "quantum",   "lihat/ubah quantum: quantum [tick]", cmd_quantum },
     { "schedtest", "demo Round Robin 2 thread (pakai quantum saat ini)", cmd_schedtest },
     {"mem",        "memori heap (mem test, mem map)", cmd_mem },
+    { "thdemo",    "demo siklus status 2 thread (WAITING & READY)", cmd_thdemo },
     { "pet",       "maskot status bar (pet [feed|status|stop|on|off])", cmd_pet },
     { "deadlock",  "demo deadlock (deadlock demo | deadlock fix)", cmd_deadlock },
     { "race",      "demo race condition (race nolock|lock|status)", cmd_race },
@@ -170,7 +174,7 @@ typedef struct {
 
 static const help_group_t help_groups[] = {
     { "Sistem",       { "help", "clear", "echo", "version", "role", 0 } },
-    { "Proses",       { "ps", "quantum", "schedtest", "ticktest", 0 } },
+    { "Proses",       { "ps", "quantum", "schedtest","thdemo", "ticktest", 0 } },
     { "Sinkronisasi", { "race", 0 } },
     { "Memori",       { "mem", 0 } },
     { "Berkas",       { "ls", "create", "write", "update", "cat", "rm", 0 } },
@@ -306,7 +310,10 @@ static void cmd_schedtest(int argc, char **argv) {
     (void)argc; (void)argv;
     sched_demo_run();
 }
-
+static void cmd_thdemo(int argc, char **argv) {
+    (void)argc; (void)argv;
+    thread_demo_run();
+}
 static void cmd_pet(int argc, char **argv) {
     pet_command(argc, argv);
 }
