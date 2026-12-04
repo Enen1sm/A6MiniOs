@@ -55,8 +55,8 @@ void scheduler_set_quantum(uint32_t ticks) {
 }
 uint32_t scheduler_get_quantum(void)    { return time_quantum; }
 uint32_t scheduler_total_switches(void) { return total_switches; }
-uint32_t thread_current_id(void)       { return current->id; }
-uint32_t thread_current_cpu_ticks(void) { return current->cpu_ticks; }
+uint32_t thread_current_id(void)       { return current ? current->id : 0; }
+uint32_t thread_current_cpu_ticks(void) { return current ? current->cpu_ticks : 0; }
 
 /* Jumlah thread yang masih hidup (termasuk main). */
 uint32_t scheduler_active_threads(void) {
@@ -133,40 +133,6 @@ int thread_create(const char *name, void (*entry)(void)) {
     t->state = THREAD_READY;         /* NEW -> READY */
     irq_restore(flags);
     return slot;
-}
-
-int process_register(const char *name) {
-    uint32_t flags = irq_save();
-    int slot = -1;
-
-    for (uint32_t i = 1; i < MAX_THREADS; i++) {
-        if (threads[i].state == THREAD_UNUSED) {
-            slot = (int)i;
-            break;
-        }
-    }
-    if (slot < 0) {
-        irq_restore(flags);
-        return -1;
-    }
-
-    thread_t *t = &threads[slot];
-    t->id = (uint32_t)slot;
-    t->state = THREAD_RUNNING;
-    t->cpu_ticks = 0;
-    t->times_scheduled = 1;
-    strncpy(t->name, name, THREAD_NAME_LEN - 1);
-    t->name[THREAD_NAME_LEN - 1] = 0;
-
-    irq_restore(flags);
-    return slot;
-}
-
-void process_terminate(int pid) {
-    if (pid <= 0 || pid >= (int)MAX_THREADS) return;
-    uint32_t flags = irq_save();
-    threads[pid].state = THREAD_TERMINATED;
-    irq_restore(flags);
 }
 
 void thread_exit(void) {

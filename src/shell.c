@@ -6,6 +6,7 @@
 #include "keyboard.h"
 #include "sync.h"
 #include "ramfs.h"
+#include "proc.h"
 
 #define COM1     0x3F8
 #define LINE_MAX 128
@@ -114,7 +115,7 @@ static const cmd_t cmds[] = {
     { "echo",    "cetak teks",                cmd_echo    },
     { "version", "versi OS",                  cmd_version },
     { "role",    "ganti/lihat role aktif: role [admin|user]", cmd_role },
-    { "ps",        "daftar thread dan statusnya", cmd_ps },
+    { "ps",        "task manager: tugas shell + thread CPU", cmd_ps },
     { "quantum",   "lihat/ubah quantum: quantum [tick]", cmd_quantum },
     { "schedtest", "demo Round Robin 2 thread (pakai quantum saat ini)", cmd_schedtest },
     {"mem",        "memori heap (mem test, mem map)", cmd_mem },
@@ -231,6 +232,22 @@ static void cmd_role(int argc, char **argv) {
 
 static void cmd_ps(int argc, char **argv) {
     (void)argc; (void)argv;
+    uint32_t up   = timer_ticks() / TIMER_HZ;
+    uint32_t upms = (timer_ticks() % TIMER_HZ) * (1000 / TIMER_HZ);
+    heap_stats_t hs;
+    heap_get_stats(&hs);
+
+    console_set_color(COLOR_TITLE);
+    kprintf("=== TASK MANAGER ===\n");
+    console_set_color(COLOR_NORMAL);
+    kprintf("Uptime %u.%03u s | thread aktif: %u | context switch: %u\n",
+            up, upms, scheduler_active_threads(), scheduler_total_switches());
+    kprintf("Heap %u/%u KB terpakai | quantum %u ms\n",
+            hs.used / 1024, hs.total / 1024,
+            scheduler_get_quantum() * 1000 / TIMER_HZ);
+
+    proc_dump();
+    kprintf("\n");
     scheduler_dump();
 }
 static void cmd_quantum(int argc, char **argv) {
@@ -278,16 +295,6 @@ static void cmd_ls(int argc, char **argv) {
     if (!n) kprintf("  (belum ada berkas)\n");
 }
 
-static void make_proc_name(char *dst, size_t max, const char *op, const char *arg) {
-    size_t i = 0;
-    while (*op && i + 1 < max) dst[i++] = *op++;
-    if (arg && *arg && i + 1 < max) dst[i++] = ' ';
-    if (arg) {
-        while (*arg && i + 1 < max) dst[i++] = *arg++;
-    }
-    dst[i] = 0;
-}
-
 static void editor_render(const char *prefix, const char *buf, int len, int cursor_pos, int *prev_len) {
     console_putc('\r');
     int count = 0;
@@ -320,10 +327,7 @@ static void deny_msg(const char *name, const char *action) {
 }
 
 static void cmd_create(int argc, char **argv) {
-    if (argc < 2) { kprintf("pakai: create <nama>\n"); return; }
-    char pname[THREAD_NAME_LEN];
-    make_proc_name(pname, sizeof(pname), "create", argv[1]);
-    int pid = process_register(pname);
+    if (argc < 2) { kprintf("pakai: create <nama>\n"); proc_fail("argumen kurang"); return; }
 
     int rc = ramfs_create(argv[1]);
     if (rc == RAMFS_OK) {
@@ -333,24 +337,21 @@ static void cmd_create(int argc, char **argv) {
         } else {
             kprintf("dibuat: %s\n", argv[1]);
         }
+        proc_note(argv[1]);
     } else {
         console_set_color(COLOR_ERR);
         kprintf("gagal: %s\n", ramfs_err(rc));
         console_set_color(COLOR_NORMAL);
+        proc_fail(ramfs_err(rc));
     }
-
-    process_terminate(pid);
 }
 
 static void cmd_write(int argc, char **argv) {
-    if (argc < 3) { kprintf("pakai: write <nama> <teks>\n"); return; }
-    char pname[THREAD_NAME_LEN];
-    make_proc_name(pname, sizeof(pname), "write", argv[1]);
-    int pid = process_register(pname);
+    if (argc < 3) { kprintf("pakai: write <nama> <teks>\n"); proc_fail("argumen kurang"); return; }
 
     if (ramfs_is_protected(argv[1]) && strcmp(current_role, "admin") != 0) {
         deny_msg(argv[1], "diubah atau dihapus");
-        process_terminate(pid);
+        proc_fail("akses ditolak");
         return;
     }
 
@@ -361,7 +362,7 @@ static void cmd_write(int argc, char **argv) {
                 console_set_color(COLOR_ERR);
                 kprintf("gagal: isi melebihi 255 byte\n");
                 console_set_color(COLOR_NORMAL);
-                process_terminate(pid);
+                proc_fail("isi > 255 byte");
                 return;
             }
             buf[n++] = ' ';
@@ -371,28 +372,28 @@ static void cmd_write(int argc, char **argv) {
                 console_set_color(COLOR_ERR);
                 kprintf("gagal: isi melebihi 255 byte\n");
                 console_set_color(COLOR_NORMAL);
-                process_terminate(pid);
+                proc_fail("isi > 255 byte");
                 return;
             }
             buf[n++] = *p;
         }
     }
     int rc = ramfs_write(argv[1], buf, (uint32_t)n);
-    if (rc == RAMFS_OK) kprintf("%s: %d byte ditulis\n", argv[1], n);
-    else { console_set_color(COLOR_ERR); kprintf("gagal: %s\n", ramfs_err(rc)); console_set_color(COLOR_NORMAL); }
-
-    process_terminate(pid);
+    if (rc == RAMFS_OK) { kprintf("%s: %d byte ditulis\n", argv[1], n); proc_note(argv[1]); }
+    else {
+        console_set_color(COLOR_ERR);
+        kprintf("gagal: %s\n", ramfs_err(rc));
+        console_set_color(COLOR_NORMAL);
+        proc_fail(ramfs_err(rc));
+    }
 }
 
 static void cmd_update(int argc, char **argv) {
-    if (argc < 2) { kprintf("pakai: update <nama>\n"); return; }
-    char pname[THREAD_NAME_LEN];
-    make_proc_name(pname, sizeof(pname), "update", argv[1]);
-    int pid = process_register(pname);
+    if (argc < 2) { kprintf("pakai: update <nama>\n"); proc_fail("argumen kurang"); return; }
 
     if (ramfs_is_protected(argv[1]) && strcmp(current_role, "admin") != 0) {
         deny_msg(argv[1], "diubah atau dihapus");
-        process_terminate(pid);
+        proc_fail("akses ditolak");
         return;
     }
 
@@ -402,7 +403,7 @@ static void cmd_update(int argc, char **argv) {
         console_set_color(COLOR_ERR);
         kprintf("gagal: %s\n", ramfs_err(RAMFS_ENOTFOUND));
         console_set_color(COLOR_NORMAL);
-        process_terminate(pid);
+        proc_fail(ramfs_err(RAMFS_ENOTFOUND));
         return;
     }
 
@@ -418,10 +419,11 @@ static void cmd_update(int argc, char **argv) {
 
     for (;;) {
         int k = shell_getkey();
+
         if (k == KEY_ESC) {
             console_putc('\n');
             kprintf("edit dibatalkan\n");
-            process_terminate(pid);
+            proc_fail("dibatalkan");
             return;
         }
         if (k == '\n') {
@@ -429,12 +431,13 @@ static void cmd_update(int argc, char **argv) {
             int rc = ramfs_write(argv[1], buf, (uint32_t)len);
             if (rc == RAMFS_OK) {
                 kprintf("%s: %d byte disimpan\n", argv[1], len);
+                proc_note("tersimpan");
             } else {
                 console_set_color(COLOR_ERR);
                 kprintf("gagal: %s\n", ramfs_err(rc));
                 console_set_color(COLOR_NORMAL);
+                proc_fail(ramfs_err(rc));
             }
-            process_terminate(pid);
             return;
         }
         if (k == KEY_LEFT) {
@@ -469,14 +472,11 @@ static void cmd_update(int argc, char **argv) {
 }
 
 static void cmd_cat(int argc, char **argv) {
-    if (argc < 2) { kprintf("pakai: %s <nama>\n", argv[0]); return; }
-    char pname[THREAD_NAME_LEN];
-    make_proc_name(pname, sizeof(pname), argv[0], argv[1]);
-    int pid = process_register(pname);
+    if (argc < 2) { kprintf("pakai: %s <nama>\n", argv[0]); proc_fail("argumen kurang"); return; }
 
     if (ramfs_is_protected(argv[1]) && strcmp(argv[1], "system.txt") != 0 && strcmp(current_role, "admin") != 0) {
         deny_msg(argv[1], "dibuka");
-        process_terminate(pid);
+        proc_fail("akses ditolak");
         return;
     }
 
@@ -486,33 +486,32 @@ static void cmd_cat(int argc, char **argv) {
         console_set_color(COLOR_ERR);
         kprintf("gagal: %s\n", ramfs_err(RAMFS_ENOTFOUND));
         console_set_color(COLOR_NORMAL);
-        process_terminate(pid);
+        proc_fail(ramfs_err(RAMFS_ENOTFOUND));
         return;
     }
     kprintf("%s (%u byte):\n", argv[1], n);
     console_puts(data);
     console_putc('\n');
-
-    process_terminate(pid);
+    proc_note(argv[1]);
 }
 
 static void cmd_rm(int argc, char **argv) {
-    if (argc < 2) { kprintf("pakai: %s <nama>\n", argv[0]); return; }
-    char pname[THREAD_NAME_LEN];
-    make_proc_name(pname, sizeof(pname), argv[0], argv[1]);
-    int pid = process_register(pname);
+    if (argc < 2) { kprintf("pakai: %s <nama>\n", argv[0]); proc_fail("argumen kurang"); return; }
 
     if (ramfs_is_protected(argv[1]) && strcmp(current_role, "admin") != 0) {
         deny_msg(argv[1], "diubah atau dihapus");
-        process_terminate(pid);
+        proc_fail("akses ditolak");
         return;
     }
 
     int rc = ramfs_delete(argv[1]);
-    if (rc == RAMFS_OK) kprintf("dihapus: %s\n", argv[1]);
-    else { console_set_color(COLOR_ERR); kprintf("gagal: %s\n", ramfs_err(rc)); console_set_color(COLOR_NORMAL); }
-
-    process_terminate(pid);
+    if (rc == RAMFS_OK) { kprintf("dihapus: %s\n", argv[1]); proc_note("dihapus"); }
+    else {
+        console_set_color(COLOR_ERR);
+        kprintf("gagal: %s\n", ramfs_err(rc));
+        console_set_color(COLOR_NORMAL);
+        proc_fail(ramfs_err(rc));
+    }
 }
 
 static void cmd_race(int argc, char **argv) {
@@ -537,22 +536,41 @@ static void cmd_ticktest(int argc, char **argv) {
     kprintf(">>> SELESAI - hentikan stopwatch. Harusnya %u detik.\n", detik);
 }
 
+/* Nama tugas di task manager: "perintah" atau "perintah argumen-pertama". */
+static void make_task_name(char *dst, size_t max, int argc, char **argv) {
+    size_t i = 0;
+    for (int a = 0; a < argc && a < 2; a++) {
+        if (a && i + 1 < max) dst[i++] = ' ';
+        for (const char *p = argv[a]; *p && i + 1 < max; p++) dst[i++] = *p;
+    }
+    dst[i] = 0;
+}
+
 /* cari perintah di tabel lalu jalankan */
 static void execute(char *line) {
     char *argv[MAX_ARGS];
     int argc = tokenize(line, argv, MAX_ARGS);
     if (argc == 0) return;
-    for (unsigned i = 0; i < NCMDS; i++) {
-        if (strcmp(argv[0], cmds[i].name) == 0) {
-            cmds[i].fn(argc, argv);
-            return;
-        }
+
+    const cmd_t *cmd = find_cmd(argv[0]);
+
+    /* semua perintah dicatat task manager, termasuk yang gagal */
+    char task_name[PROC_NAME_LEN];
+    make_task_name(task_name, sizeof(task_name), argc, argv);
+    proc_begin(task_name, PROC_KIND_TASK);
+
+    if (cmd) {
+        cmd->fn(argc, argv);
+        proc_finish(0);          /* no-op kalau perintah sudah proc_fail() */
+        return;
     }
+
     console_set_color(COLOR_ERR);
     console_puts("Perintah tidak dikenal: ");
     console_puts(argv[0]);
     console_putc('\n');
     console_set_color(COLOR_NORMAL);
+    proc_fail("perintah tidak dikenal");
 }
 
 static void print_prompt(void) {
