@@ -43,6 +43,8 @@ typedef struct thread {
 
 void     scheduler_init(void);
 int      thread_create(const char *name, void (*entry)(void));
+int      process_register(const char *name);
+void     process_terminate(int pid);
 void     thread_exit(void);
 void     thread_yield(void);
 void     thread_block(void);              /* RUNNING -> WAITING (untuk mutex nanti) */
