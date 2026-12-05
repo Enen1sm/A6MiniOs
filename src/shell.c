@@ -71,6 +71,24 @@ static void readline(char *buf, int max) {
     }
 }
 
+/* baca password tanpa menampilkan karakter yang diketik */
+static void read_password(char *buf, int max) {
+    int n = 0;
+    for (;;) {
+        int k = shell_getkey();
+        if (k == '\r' || k == '\n') {
+            console_putc('\n');
+            buf[n] = 0;
+            return;
+        }
+        if (k == 0x7F || k == '\b') {
+            if (n > 0) n--;
+            continue;
+        }
+        if (k >= 32 && k < 127 && n < max - 1) buf[n++] = (char)k;
+    }
+}
+
 /* pecah "echo halo dunia" jadi argv[] */
 static int tokenize(char *line, char **argv, int max) {
     int argc = 0;
@@ -107,6 +125,7 @@ static void cmd_write(int argc, char **argv);
 static void cmd_update(int argc, char **argv);
 static void cmd_cat(int argc, char **argv);
 static void cmd_rm(int argc, char **argv);
+static void cmd_protect(int argc, char **argv);
 
 static const cmd_t cmds[] = {
     { "help",    "tampilkan daftar perintah", cmd_help    },
@@ -128,6 +147,7 @@ static const cmd_t cmds[] = {
     { "update",    "edit isi: update <nama>",                 cmd_update },
     { "cat",       "baca berkas: cat <nama>",                 cmd_cat    },
     { "rm",        "hapus berkas: rm <nama>",                 cmd_rm     },
+    { "protect",   "kunci/buka berkas (admin): protect <nama> [on|off]", cmd_protect },
 };
 #define NCMDS (sizeof(cmds) / sizeof(cmds[0]))
 
@@ -142,7 +162,7 @@ static const help_group_t help_groups[] = {
     { "Proses",       { "ps", "quantum", "schedtest", "ticktest", 0 } },
     { "Sinkronisasi", { "race", 0 } },
     { "Memori",       { "mem", 0 } },
-    { "Berkas",       { "ls", "create", "write", "update", "cat", "rm", 0 } },
+    { "Berkas",       { "ls", "create", "write", "update", "cat", "rm", "protect", 0 } },
 };
 #define NGROUPS (sizeof(help_groups) / sizeof(help_groups[0]))
 
@@ -212,6 +232,7 @@ static void cmd_version(int argc, char **argv) {
 }
 
 static const char *current_role = "user";
+#define ADMIN_PASSWORD "12354"
 
 static void cmd_role(int argc, char **argv) {
     if (argc < 2) {
@@ -219,8 +240,17 @@ static void cmd_role(int argc, char **argv) {
         return;
     }
     if (strcmp(argv[1], "admin") == 0) {
+        char password[16];
+        console_puts("Masukkan password admin: ");
+        read_password(password, sizeof(password));
+        if (strcmp(password, ADMIN_PASSWORD) != 0) {
+            console_set_color(COLOR_ERR);
+            kprintf("Password salah. Role tetap %s.\n", current_role);
+            console_set_color(COLOR_NORMAL);
+            return;
+        }
         current_role = "admin";
-        kprintf("Beralih ke role admin.\n");
+        kprintf("Password benar. Beralih ke role admin.\n");
     } else if (strcmp(argv[1], "user") == 0) {
         current_role = "user";
         kprintf("Beralih ke role user.\n");
@@ -273,7 +303,7 @@ static void cmd_ls(int argc, char **argv) {
     const char *name; uint32_t size;
     int i = 0, n = 0;
     while ((i = ramfs_next(i, &name, &size)) != 0) {
-        kprintf("  %-20s %u byte\n", name, size);
+        kprintf("  %-20s %u byte%s\n", name, size, ramfs_is_protected(name) ? "  [terkunci]" : "");
         n++;
     }
     if (!n) kprintf("  (belum ada berkas)\n");
@@ -512,6 +542,41 @@ static void cmd_rm(int argc, char **argv) {
     int rc = ramfs_delete(argv[1]);
     if (rc == RAMFS_OK) kprintf("dihapus: %s\n", argv[1]);
     else { console_set_color(COLOR_ERR); kprintf("gagal: %s\n", ramfs_err(rc)); console_set_color(COLOR_NORMAL); }
+
+    process_terminate(pid);
+}
+
+static void cmd_protect(int argc, char **argv) {
+    if (argc < 2) { kprintf("pakai: protect <nama> [on|off]\n"); return; }
+    if (strcmp(current_role, "admin") != 0) {
+        console_set_color(COLOR_ERR);
+        kprintf("[ACCESS DENIED] Hanya admin yang bisa mengubah proteksi berkas.\n");
+        console_set_color(COLOR_NORMAL);
+        return;
+    }
+    char pname[THREAD_NAME_LEN];
+    make_proc_name(pname, sizeof(pname), "protect", argv[1]);
+    int pid = process_register(pname);
+
+    if (!ramfs_exists(argv[1])) {
+        console_set_color(COLOR_ERR);
+        kprintf("gagal: %s\n", ramfs_err(RAMFS_ENOTFOUND));
+        console_set_color(COLOR_NORMAL);
+        process_terminate(pid);
+        return;
+    }
+    bool on = true;
+    if (argc >= 3) {
+        if (strcmp(argv[2], "off") == 0) on = false;
+        else if (strcmp(argv[2], "on") != 0) {
+            kprintf("pakai: protect <nama> [on|off]\n");
+            process_terminate(pid);
+            return;
+        }
+    }
+    ramfs_set_protected(argv[1], on);
+    if (on) kprintf("%s: dikunci, hanya admin yang bisa akses.\n", argv[1]);
+    else    kprintf("%s: dibuka, semua role bisa akses.\n", argv[1]);
 
     process_terminate(pid);
 }

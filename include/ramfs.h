@@ -18,6 +18,7 @@ enum {
 };
 
 void        ramfs_init(void);
+bool        ramfs_exists(const char *name);
 bool        ramfs_is_protected(const char *name);
 void        ramfs_set_protected(const char *name, bool prot);
 int         ramfs_create(const char *name);

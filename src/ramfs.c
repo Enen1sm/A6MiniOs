@@ -28,6 +28,10 @@ void ramfs_init(void) {
     if (f) f->is_protected = true;
 }
 
+bool ramfs_exists(const char *name) {
+    return find(name) != 0;
+}
+
 bool ramfs_is_protected(const char *name) {
     struct ramfile *f = find(name);
     return f ? f->is_protected : false;
