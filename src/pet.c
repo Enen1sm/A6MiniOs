@@ -33,6 +33,7 @@ static const struct {
 static volatile int      pet_alive;
 static volatile int      pet_stop;
 static volatile uint32_t feed_until;
+static volatile int      pet_enabled = 1;   /* fitur bisa dimatikan total */
 
 static mood_t evaluate(uint32_t *heap_pct, int *others) {
     heap_stats_t s;
@@ -109,14 +110,48 @@ static void pet_thread(void) {
 
 static void usage(void) {
     kprintf("pemakaian:\n");
-    kprintf("   pet          panggil Mochi ke status bar\n");
-    kprintf("   pet feed     beri makan (Mochi senang 3 detik)\n");
-    kprintf("   pet status   lihat suasana hati Mochi\n");
-    kprintf("   pet stop     suruh Mochi pulang\n");
+    kprintf("   pet            panggil Mochi ke status bar\n");
+    kprintf("   pet feed       beri makan (Mochi senang 3 detik)\n");
+    kprintf("   pet status     lihat suasana hati Mochi\n");
+    kprintf("   pet stop       suruh Mochi pulang\n");
+    kprintf("   pet off        nonaktifkan fitur pet (status bar bersih)\n");
+    kprintf("   pet on         aktifkan fitur pet lagi\n");
+}
+
+static void pet_disable(void) {
+    pet_enabled = 0;
+
+    /* beri kesempatan thread pet keluar sendiri dan membersihkan zone */
+    if (pet_alive) {
+        pet_stop = 1;
+        uint32_t until = timer_ticks() + 50;           /* maks 500 ms */
+        while (pet_alive && (int32_t)(timer_ticks() - until) < 0)
+            thread_yield();
+        zone_clear();
+        pet_alive = 0;
+    }
+    feed_until = 0;
+    kprintf("Fitur pet dinonaktifkan. Status bar dibersihkan.\n");
 }
 
 void pet_command(int argc, char **argv) {
     const char *sub = (argc >= 2) ? argv[1] : "start";
+
+    if (!strcmp(sub, "off") || !strcmp(sub, "disable")) {
+        if (!pet_enabled) { kprintf("Fitur pet memang sudah nonaktif.\n"); return; }
+        pet_disable();
+        return;
+    }
+    if (!strcmp(sub, "on") || !strcmp(sub, "enable")) {
+        pet_enabled = 1;
+        kprintf("Fitur pet aktif. Panggil dengan: pet\n");
+        return;
+    }
+
+    if (!pet_enabled) {
+        kprintf("Fitur pet sedang dinonaktifkan. Aktifkan dengan: pet on\n");
+        return;
+    }
 
     if (!strcmp(sub, "start")) {
         if (pet_alive) { kprintf("Mochi sudah ada di status bar. Coba: pet feed\n"); return; }
