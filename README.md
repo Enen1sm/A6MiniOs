@@ -36,30 +36,31 @@ qemu-system-i386 -kernel build/kernel.elf -m 64M -serial stdio -display none
 
 ## Perintah shell
 
-| Perintah | Keterangan |
-|---|---|
-| `help` | daftar perintah + tombol navigasi |
-| `clear` | bersihkan layar |
-| `echo <teks>` | cetak teks |
-| `version` | versi OS |
-| `role [admin\|user]` | lihat/ganti role (demo hak akses) |
-| `ps` | **task manager**: tugas shell + thread CPU |
-| `quantum [tick]` | lihat/ubah quantum scheduler (1 tick = 10 ms) |
-| `schedtest` | demo Round Robin 2 thread |
-| `ticktest [detik]` | uji 1 tick = 10 ms dengan stopwatch |
-| `scroll ...` | gulir riwayat layar (lihat bagian scrollback) |
-| `mem` | statistik heap |
-| `mem alloc <n>` / `mem free <slot>` | alokasi/bebas manual |
-| `mem map` / `mem test` | peta blok / demo alokator |
-| `pet [feed\|status\|stop\|on\|off]` | maskot di status bar |
-| `deadlock demo` / `deadlock fix` | demo deadlock / pencegahannya |
-| `race nolock` / `race lock` / `race status` | demo race condition |
-| `ls` | daftar berkas RAM disk |
-| `create <nama>` | buat berkas |
-| `write <nama> <teks>` | tulis isi berkas |
-| `update <nama>` | editor inline (panah kiri/kanan, ESC batal) |
-| `cat <nama>` | baca berkas |
-| `rm <nama>` | hapus berkas |
+| Perintah                                    | Keterangan                                                                              |
+| ------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `help`                                      | daftar perintah + tombol navigasi                                                       |
+| `clear`                                     | bersihkan layar                                                                         |
+| `echo <teks>`                               | cetak teks                                                                              |
+| `version`                                   | versi OS                                                                                |
+| `role [admin\|user]`                        | lihat/ganti role (demo hak akses)                                                       |
+| `ps`                                        | **task manager**: tugas shell + thread CPU                                              |
+| `quantum [tick]`                            | lihat/ubah quantum scheduler (1 tick = 10 ms)                                           |
+| `schedtest`                                 | demo Round Robin 2 thread                                                               |
+| `thdemo`                                    | demo siklus status thread: 2 thread beda tugas (`hitung`, `pesan`) yang saling menunggu |
+| `ticktest [detik]`                          | uji 1 tick = 10 ms dengan stopwatch                                                     |
+| `scroll ...`                                | gulir riwayat layar (lihat bagian scrollback)                                           |
+| `mem`                                       | statistik heap                                                                          |
+| `mem alloc <n>` / `mem free <slot>`         | alokasi/bebas manual                                                                    |
+| `mem map` / `mem test`                      | peta blok / demo alokator                                                               |
+| `pet [feed\|status\|stop\|on\|off]`         | maskot di status bar                                                                    |
+| `deadlock demo` / `deadlock fix`            | demo deadlock / pencegahannya                                                           |
+| `race nolock` / `race lock` / `race status` | demo race condition                                                                     |
+| `ls`                                        | daftar berkas RAM disk                                                                  |
+| `create <nama>`                             | buat berkas                                                                             |
+| `write <nama> <teks>`                       | tulis isi berkas                                                                        |
+| `update <nama>`                             | editor inline (panah kiri/kanan, ESC batal)                                             |
+| `cat <nama>`                                | baca berkas                                                                             |
+| `rm <nama>`                                 | hapus berkas                                                                            |
 
 ## Task manager (`ps`)
 
@@ -71,18 +72,18 @@ qemu-system-i386 -kernel build/kernel.elf -m 64M -serial stdio -display none
   Kolom CPU menghitung tick thread shell; kerja thread demo/tambahan terlihat
   di bagian thread.
 - **Thread CPU** — thread yang benar-benar dijadwalkan (main, pet, demo
-  scheduler, demo deadlock/race), lengkap dengan state, tick CPU, dan jumlah
-  giliran.
+  scheduler, demo thdemo, demo deadlock/race), lengkap dengan state, tick CPU,
+  dan jumlah giliran.
 
 ## Scrollback layar
 
 Output lama tidak hilang; layar VGA menyimpan riwayat dan bisa digulir:
 
-| Tombol | Fungsi |
-|---|---|
-| `PgUp` / `PgDn` | gulir satu halaman |
-| `Up` / `Down` | gulir satu baris |
-| `Home` / `End` | ke awal / akhir riwayat |
+| Tombol              | Fungsi                                            |
+| ------------------- | ------------------------------------------------- |
+| `PgUp` / `PgDn`     | gulir satu halaman                                |
+| `Up` / `Down`       | gulir satu baris                                  |
+| `Home` / `End`      | ke awal / akhir riwayat                           |
 | `Ctrl+U` / `Ctrl+D` | alternatif PgUp/PgDn (berguna di terminal serial) |
 
 Kalau keyboard/terminal tidak mengirim tombol di atas, gunakan perintah:
