@@ -2,12 +2,19 @@ AS		:= nasm
 QEMU	:= qemu-system-i386
 
 # ---- toolchain ----
-# Pakai cross-compiler i686-elf kalau ada. Kalau tidak ada (mis. Windows/MinGW),
-# pakai LLVM: clang dengan target i386-unknown-elf + ld.lld.
+# Urutan pilihan:
+#   1. cross-compiler i686-elf-gcc (kalau ada)
+#   2. LLVM: clang + ld.lld dengan target i386-unknown-elf (kalau keduanya ada)
+#   3. Windows tanpa keduanya: lokasi instalasi LLVM standar
+#   4. Linux/WSL: gcc + ld bawaan (butuh paket gcc-multilib)
 ifeq ($(OS),Windows_NT)
-  CROSS_GCC := $(shell where i686-elf-gcc 2>NUL)
+  CROSS_GCC  := $(shell where i686-elf-gcc 2>NUL)
+  CLANG_PATH := $(shell where clang 2>NUL)
+  LLD_PATH   := $(CLANG_PATH)   # di Windows ld.lld terpasang bersama clang (LLVM)
 else
-  CROSS_GCC := $(shell command -v i686-elf-gcc 2>/dev/null)
+  CROSS_GCC  := $(shell command -v i686-elf-gcc 2>/dev/null)
+  CLANG_PATH := $(shell command -v clang 2>/dev/null)
+  LLD_PATH   := $(shell command -v ld.lld 2>/dev/null)
 endif
 
 ifneq ($(strip $(CROSS_GCC)),)
@@ -15,21 +22,28 @@ ifneq ($(strip $(CROSS_GCC)),)
   LD      := i686-elf-ld
   TARGET  :=
   LDEXTRA := --no-warn-rwx-segments
-else
-  # clang tidak ada di PATH? pakai lokasi instalasi LLVM standar di Windows
-  CLANG_PATH := $(shell where clang 2>NUL)
-  ifeq ($(strip $(CLANG_PATH)),)
-    CC := "C:/Program Files/LLVM/bin/clang.exe"
-    LD := "C:/Program Files/LLVM/bin/ld.lld.exe"
-  else
-    CC := clang
-    LD := ld.lld
-  endif
+  CCEXTRA :=
+else ifneq ($(and $(strip $(CLANG_PATH)),$(strip $(LLD_PATH))),)
+  CC      := clang
+  LD      := ld.lld
   TARGET  := --target=i386-unknown-elf
   LDEXTRA :=
+  CCEXTRA :=
+else ifeq ($(OS),Windows_NT)
+  CC      := "C:/Program Files/LLVM/bin/clang.exe"
+  LD      := "C:/Program Files/LLVM/bin/ld.lld.exe"
+  TARGET  := --target=i386-unknown-elf
+  LDEXTRA :=
+  CCEXTRA :=
+else
+  CC      := gcc
+  LD      := ld
+  TARGET  :=
+  LDEXTRA := --no-warn-rwx-segments
+  CCEXTRA := -fcf-protection=none -fno-stack-clash-protection
 endif
 
-CFLAGS  := -m32 -std=gnu11 -O2 -Wall -Wextra -Iinclude -ffreestanding -fno-builtin -fno-pic -fno-pie -fno-stack-protector -fno-asynchronous-unwind-tables -mno-sse -mno-mmx -mno-80387 $(TARGET)
+CFLAGS  := -m32 -std=gnu11 -O2 -Wall -Wextra -Iinclude -ffreestanding -fno-builtin -fno-pic -fno-pie -fno-stack-protector -fno-asynchronous-unwind-tables -mno-sse -mno-mmx -mno-80387 $(CCEXTRA) $(TARGET)
 LDFLAGS := -m elf_i386 -T linker.ld -z noexecstack $(LDEXTRA) -nostdlib
 
 C_SRC	:= $(wildcard src/*.c)
