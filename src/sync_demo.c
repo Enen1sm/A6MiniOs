@@ -43,6 +43,9 @@ static void start(int with_mutex) {
     use_mutex = with_mutex;
     mutex_init(&lock);
 
+    scheduler_reap("race_A");          /* buang catatan demo race sebelumnya dari "ps" */
+    scheduler_reap("race_B");
+
     if (thread_create("race_A", worker) >= 0) n_threads++;
     if (thread_create("race_B", worker) >= 0) n_threads++;
     started = 1;

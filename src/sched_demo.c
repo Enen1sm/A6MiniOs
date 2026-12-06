@@ -8,8 +8,11 @@
  *  tidak pernah sleep. Karena itu satu-satunya hal yang membuat mereka
  *  bergantian adalah scheduler Round Robin (preempt tiap quantum habis).
  *
- *  Setiap thread menambah SATU BARIS TABEL di awal setiap gilirannya,
- *  dan satu baris lagi (STATUS = SELESAI) saat pekerjaannya tuntas:
+ *  Setiap thread MENCATAT satu kejadian di awal setiap gilirannya, dan satu
+ *  kejadian lagi (SELESAI) saat pekerjaannya tuntas. Pencatatan hanya
+ *  menyimpan angka ke array, tanpa mencetak, supaya waktu CPU thread tidak
+ *  terpakai untuk menulis ke layar (mencetak itu lambat dan membuat jeda
+ *  palsu antar thread). Setelah semua selesai, shell mencetak tabelnya:
  *
  *    | WAKTU | THREAD | GILIRAN | CPU TERPAKAI | STATUS |
  * ================================================================ */
@@ -37,33 +40,54 @@ static uint32_t sort_buf[SORT_N];
 static volatile uint32_t fib_sink;       /* agar hitungan Fibonacci tidak dibuang compiler */
 static volatile uint32_t result_a, result_b;   /* hasil kerja, dicetak setelah tabel */
 
+/* Catatan kejadian dari thread demo (diisi thread, dicetak shell di akhir). */
+typedef struct {
+    uint32_t ms;          /* waktu sejak demo mulai */
+    uint32_t cpu_ticks;   /* CPU yang sudah dipakai thread saat kejadian */
+    uint32_t turn;        /* nomor giliran (0 = baris SELESAI) */
+    char     letter;      /* 'A' atau 'B' */
+} event_t;
+
+#define MAX_EVENTS 128
+static event_t events[MAX_EVENTS];
+static volatile uint32_t n_events;
+
 #define TABLE_LINE "+----------+--------+---------+--------------+---------+\n"
 
 /* ---- alat bantu ---- */
 
-/* Satu baris tabel. turn = 0 berarti kolom GILIRAN diisi "-". */
-static void print_row(uint8_t color, char letter, uint32_t turn,
-                      uint32_t cpu_ticks, const char *status) {
-    uint32_t f = irq_save();           /* satu baris utuh, tidak terpotong preempt */
-    console_set_color(color);
-    kprintf("| %5u ms |   %c    |",
-            (timer_ticks() - demo_start_tick) * MS_PER_TICK, letter);
-    if (turn) kprintf("  %4u   |", turn);
-    else      kprintf("  %4s   |", "-");
-    kprintf(" %8u ms  | %-7s |\n", cpu_ticks * MS_PER_TICK, status);
-    console_set_color(COLOR_NORMAL);
+/* Catat satu kejadian (tidak mencetak apa pun). turn = 0 berarti SELESAI. */
+static void record(char letter, uint32_t turn, uint32_t cpu_ticks) {
+    uint32_t f = irq_save();
+    if (n_events < MAX_EVENTS) {
+        event_t *e = &events[n_events++];
+        e->ms = (timer_ticks() - demo_start_tick) * MS_PER_TICK;
+        e->cpu_ticks = cpu_ticks;
+        e->turn = turn;
+        e->letter = letter;
+    }
     irq_restore(f);
 }
 
-/* Cetak baris kalau thread ini baru mulai giliran baru.
+/* Cetak satu baris tabel dari satu catatan (dipanggil shell setelah demo). */
+static void print_row(const event_t *e) {
+    console_set_color(e->letter == 'A' ? COLOR_TITLE : COLOR_WARN);
+    kprintf("| %5u ms |   %c    |", e->ms, e->letter);
+    if (e->turn) kprintf("  %4u   |", e->turn);
+    else         kprintf("  %4s   |", "-");
+    kprintf(" %8u ms  | %-7s |\n", e->cpu_ticks * MS_PER_TICK, e->turn ? "" : "SELESAI");
+    console_set_color(COLOR_NORMAL);
+}
+
+/* Catat kalau thread ini baru mulai giliran baru.
  * Selama satu giliran thread memakai tepat 'quantum' tick, jadi nomor
  * giliran = CPU yang sudah dipakai / quantum + 1. */
-static void say_turn(char letter, uint8_t color, uint32_t *last_turn) {
+static void say_turn(char letter, uint32_t *last_turn) {
     uint32_t used = thread_current_cpu_ticks();
     uint32_t turn = used / demo_quantum + 1;
     if (turn == *last_turn) return;
     *last_turn = turn;
-    print_row(color, letter, turn, used, "");
+    record(letter, turn, used);
 }
 
 static void thread_finished(void) {
@@ -86,13 +110,13 @@ static uint32_t fib(uint32_t n) {
 static void task_a(void) {
     uint32_t turn = 0, rounds = 0;
     while (!out_of_budget(budget_a)) {
-        say_turn('A', COLOR_TITLE, &turn);
+        say_turn('A', &turn);
         volatile uint32_t n = FIB_N;
         fib_sink = fib(n);
         rounds++;
     }
     result_a = rounds;
-    print_row(COLOR_TITLE, 'A', 0, thread_current_cpu_ticks(), "SELESAI");
+    record('A', 0, thread_current_cpu_ticks());
     thread_finished();
 }
 
@@ -105,7 +129,7 @@ static void task_b(void) {
             sort_buf[i] = seed >> 8;
         }
         for (int i = 0; i < SORT_N - 1; i++) {
-            say_turn('B', COLOR_WARN, &turn);
+            say_turn('B', &turn);
             if (out_of_budget(budget_b)) break;
             for (int j = 0; j < SORT_N - 1 - i; j++) {
                 if (sort_buf[j] > sort_buf[j + 1]) {
@@ -118,7 +142,7 @@ static void task_b(void) {
         lists++;
     }
     result_b = lists;
-    print_row(COLOR_WARN, 'B', 0, thread_current_cpu_ticks(), "SELESAI");
+    record('B', 0, thread_current_cpu_ticks());
     thread_finished();
 }
 
@@ -135,10 +159,6 @@ void sched_demo_run(void) {
     kprintf("  B : mengurutkan %d angka acak  (selesai setelah CPU terpakai %u ms)\n", SORT_N, budget_b * MS_PER_TICK);
     kprintf("Quantum OS: %u tick x %u ms = %u ms (ubah dengan perintah: quantum <tick>)\n",
             demo_quantum, MS_PER_TICK, demo_quantum * MS_PER_TICK);
-    kprintf(TABLE_LINE);
-    kprintf("| WAKTU    | THREAD | GILIRAN | CPU TERPAKAI | STATUS  |\n");
-    kprintf(TABLE_LINE);
-
     scheduler_reap("demo_A");          /* buang catatan demo sebelumnya dari "ps" */
     scheduler_reap("demo_B");
 
@@ -146,6 +166,7 @@ void sched_demo_run(void) {
     demo_waiter = thread_current_id();
     demo_start_tick = timer_ticks();
     demo_running = 0;
+    n_events = 0;
     if (thread_create("demo_A", task_a) >= 0) demo_running++;
     if (thread_create("demo_B", task_b) >= 0) demo_running++;
 
@@ -154,6 +175,11 @@ void sched_demo_run(void) {
         thread_block();                /* tidur sampai thread demo terakhir selesai */
     irq_restore(f);
 
+    kprintf(TABLE_LINE);
+    kprintf("| WAKTU    | THREAD | GILIRAN | CPU TERPAKAI | STATUS  |\n");
+    kprintf(TABLE_LINE);
+    for (uint32_t i = 0; i < n_events; i++)
+        print_row(&events[i]);
     kprintf(TABLE_LINE);
     if (created == 0) {
         kprintf("Gagal membuat thread demo (tabel thread penuh).\n");
