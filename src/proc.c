@@ -115,10 +115,13 @@ uint32_t proc_recorded(void) {
     return n;
 }
 
+#define PROC_SHOW_MAX 15   /* baris tugas yang dicetak ps; sisanya diringkas */
+
 void proc_dump(void) {
     uint32_t flags = irq_save();
     uint32_t now   = timer_ticks();
-    int      shown = 0;
+    proc_t  *list[PROC_MAX];
+    int      n = 0;
 
     console_set_color(COLOR_TITLE);
     kprintf("--- Tugas shell (riwayat task manager) ---\n");
@@ -126,9 +129,23 @@ void proc_dump(void) {
     kprintf(" PID  %-22s %-7s %-8s %4s %10s %8s  %s\n",
             "NAMA", "JENIS", "STATUS", "CPU", "MEM", "DURASI", "KET");
 
-    for (int i = 0; i < PROC_MAX; i++) {
-        proc_t *p = &procs[i];
-        if (!p->used) continue;
+    /* Urutkan berdasarkan pid menaik. Slot bisa dipakai ulang, jadi urutan
+     * slot bukan urutan waktu; pid selalu naik. */
+    for (int i = 0; i < PROC_MAX; i++)
+        if (procs[i].used) list[n++] = &procs[i];
+    for (int a = 1; a < n; a++) {
+        proc_t *key = list[a];
+        int b = a - 1;
+        while (b >= 0 && list[b]->pid > key->pid) { list[b + 1] = list[b]; b--; }
+        list[b + 1] = key;
+    }
+
+    int start = (n > PROC_SHOW_MAX) ? n - PROC_SHOW_MAX : 0;
+    if (start > 0)
+        kprintf("... %d entri lama tidak ditampilkan\n", start);
+
+    for (int a = start; a < n; a++) {
+        proc_t *p = list[a];
 
         uint32_t end = (p->state == PROC_RUNNING) ? now : p->end_tick;
         uint32_t dur = (end - p->start_tick) * (1000u / TIMER_HZ);
@@ -146,10 +163,9 @@ void proc_dump(void) {
                 p->pid, p->name, kind_name(p->kind), state_name(p->state),
                 p->cpu_used, mem, dur,
                 p->note[0] ? p->note : (p->state == PROC_RUNNING ? "..." : "-"));
-        shown++;
     }
 
-    if (!shown) kprintf("  (belum ada tugas tercatat)\n");
+    if (!n) kprintf("  (belum ada tugas tercatat)\n");
     kprintf("CPU = tick thread shell selama tugas; kerja thread demo ada di tabel thread.\n");
     kprintf("Tugas berjalan: %u | entri tercatat: %u/%u\n",
             proc_running(), proc_recorded(), (uint32_t)PROC_MAX);
