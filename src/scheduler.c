@@ -211,6 +211,11 @@ void thread_unblock(uint32_t id) {
 /* ---- Tampilan untuk perintah "ps" ---- */
 static const char *const state_name[] = { "UNUSED", "NEW", "READY", "RUNNING", "WAITING", "TERMINATED" };
 
+thread_state_t thread_state_of(uint32_t id) {
+    return id < MAX_THREADS ? threads[id].state : THREAD_UNUSED;
+}
+const char *thread_state_name(thread_state_t s) { return state_name[s]; }
+
 void scheduler_dump(void) {
     uint32_t flags = irq_save();   /* snapshot konsisten */
     kprintf("ID  %-20s %-11s %6s %6s\n", "NAMA", "STATE", "TICKS", "JATAH");

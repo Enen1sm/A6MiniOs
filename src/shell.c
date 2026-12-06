@@ -12,7 +12,7 @@
 #define LINE_MAX 128
 #define MAX_ARGS 8
 
-void thread_demo_run(void);
+void thread_demo_run(void); 
 
 /* Baca satu byte serial, tunggu maksimal 'spins' kali poll. */
 static int serial_getc(uint32_t spins) {
@@ -168,9 +168,9 @@ static const cmd_t cmds[] = {
     { "role",    "ganti/lihat role aktif: role [admin|user]", cmd_role },
     { "ps",        "task manager: tugas shell + thread CPU", cmd_ps },
     { "quantum",   "lihat/ubah quantum: quantum [tick]", cmd_quantum },
+    { "thdemo", "demo siklus status thread (beda tugas)", cmd_thdemo },
     { "schedtest", "demo Round Robin 2 thread (pakai quantum saat ini)", cmd_schedtest },
     {"mem",        "memori heap (mem test, mem map)", cmd_mem },
-    { "thdemo",    "demo siklus status 2 thread (WAITING & READY)", cmd_thdemo },
     { "pet",       "maskot status bar (pet [feed|status|stop|on|off])", cmd_pet },
     { "deadlock",  "demo deadlock (deadlock demo | deadlock fix)", cmd_deadlock },
     { "race",      "demo race condition (race nolock|lock|status)", cmd_race },
@@ -332,11 +332,10 @@ static void cmd_schedtest(int argc, char **argv) {
     (void)argc; (void)argv;
     sched_demo_run();
 }
-static void cmd_thdemo(int argc, char **argv) {
-    (void)argc; (void)argv;
-    thread_demo_run();
+static void cmd_thdemo(int argc, char **argv) { 
+    (void)argc; (void)argv; 
+    thread_demo_run(); 
 }
-
 static void cmd_pet(int argc, char **argv) {
     pet_command(argc, argv);
 }

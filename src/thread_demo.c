@@ -1,76 +1,112 @@
 #include "kernel.h"
 #include "scheduler.h"
 
-static volatile int sinyal_siap = 0;
-static volatile int hasil_hitung = 0;
-static int id_tunggu = -1;
-static int id_hitung = -1;
+#define MS_PER_TICK  (1000 / TIMER_HZ)
+#define HITUNG_N     5      /* jumlah langkah penjumlahan */
+#define LANGKAH_MS   60     /* CPU yang dipakai tiap langkah */
 
-/* Penundaan ringan supaya perpindahan status dan output di layar terlihat jelas. */
-static void jeda_singkat(uint32_t ticks) {
-    uint32_t awal = timer_ticks();
-    while (timer_ticks() - awal < ticks) {
-        thread_yield();
-    }
+static volatile uint32_t hasil_siap;
+static uint32_t id_main, id_hitung, id_pesan, demo_start_tick;
+
+static uint32_t ms_sejak_mulai(void) {
+    return (timer_ticks() - demo_start_tick) * MS_PER_TICK;
 }
 
-static void worker_tunggu(void) {
-    kprintf("[t_tunggu] Mulai RUNNING, menunggu sinyal dari t_hitung -> masuk WAITING\n");
-    jeda_singkat(3);
-
-    while (!sinyal_siap) {
-        thread_block();
-    }
-
-    kprintf("[t_tunggu] Kembali READY -> RUNNING! Menerima hasil hitung = %d\n", hasil_hitung);
-    jeda_singkat(2);
-    kprintf("[t_tunggu] Tugas selesai -> masuk TERMINATED\n");
+/* "bekerja" selama sekian ms WAKTU CPU thread ini (bukan waktu dinding) */
+static void kerja(uint32_t ms) {
+    uint32_t target = thread_current_cpu_ticks() + ms / MS_PER_TICK;
+    while (thread_current_cpu_ticks() < target) { }
 }
 
-static void worker_hitung(void) {
-    kprintf("[t_hitung] Mulai RUNNING, menghitung jumlah 1..15\n");
-    int total = 0;
-    for (int i = 1; i <= 15; i++) {
+/* satu baris utuh, tidak terpotong pergantian thread */
+static void say(uint8_t color, const char *who, const char *teks, uint32_t n, int pakai_n) {
+    uint32_t f = irq_save();
+    console_set_color(color);
+    if (pakai_n) kprintf("  [%4u ms] %-7s %s %u\n", ms_sejak_mulai(), who, teks, n);
+    else         kprintf("  [%4u ms] %-7s %s\n",    ms_sejak_mulai(), who, teks);
+    console_set_color(COLOR_NORMAL);
+    irq_restore(f);
+}
+
+/* foto status semua thread demo SAAT INI, dibaca dari tabel thread */
+static void papan_status(void) {
+    uint32_t f = irq_save();
+    console_set_color(COLOR_WARN);
+    kprintf("  [%4u ms] STATUS  main=%-10s hitung=%-10s pesan=%-10s\n", ms_sejak_mulai(),
+            thread_state_name(thread_state_of(id_main)),
+            thread_state_name(thread_state_of(id_hitung)),
+            thread_state_name(thread_state_of(id_pesan)));
+    console_set_color(COLOR_NORMAL);
+    irq_restore(f);
+}
+
+/* Tugas 1: menampilkan teks, lalu menunggu hasil */
+static void task_pesan(void) {
+    say(COLOR_TITLE, "pesan", "mulai berjalan", 0, 0);
+    papan_status();
+    say(COLOR_TITLE, "pesan", "thread_block() -> WAITING", 0, 0);
+
+    uint32_t f = irq_save();
+    while (!hasil_siap)            /* diperiksa ulang: aman walau dibangunkan lebih dulu */
+        thread_block();            /* RUNNING -> WAITING */
+    irq_restore(f);
+
+    say(COLOR_TITLE, "pesan", "dibangunkan, hasil yang diterima =", hasil_siap, 1);
+    say(COLOR_TITLE, "pesan", "selesai", 0, 0);
+}
+
+/* Tugas 2: komputasi, lalu membangunkan pesan */
+static void task_hitung(void) {
+    uint32_t total = 0;
+    for (uint32_t i = 1; i <= HITUNG_N; i++) {
+        kerja(LANGKAH_MS);
         total += i;
-        jeda_singkat(1);
-    }
-    hasil_hitung = total;
-    kprintf("[t_hitung] Selesai hitung (hasil = %d). Bangunkan t_tunggu (WAITING -> READY)\n", hasil_hitung);
 
-    sinyal_siap = 1;
-    if (id_tunggu > 0) {
-        thread_unblock((uint32_t)id_tunggu);
+        uint32_t f = irq_save();
+        console_set_color(COLOR_OK);
+        kprintf("  [%4u ms] hitung  jumlah 1..%u = %u\n", ms_sejak_mulai(), i, total);
+        console_set_color(COLOR_NORMAL);
+        irq_restore(f);
+
+        if (i == HITUNG_N / 2) papan_status();   /* pesan sedang WAITING */
     }
 
-    jeda_singkat(2);
-    kprintf("[t_hitung] Tugas selesai -> masuk TERMINATED\n");
+    say(COLOR_OK, "hitung", "selesai, hasil =", total, 1);
+    uint32_t f = irq_save();
+    hasil_siap = total;
+    thread_unblock(id_pesan);      /* WAITING -> READY */
+    papan_status();                /* dalam blok yang sama: pesan pasti baru READY */
+    irq_restore(f);
 }
 
+/* dipanggil dari perintah "thdemo" */
 void thread_demo_run(void) {
-    /* Bersihkan sisa thread demo sebelumnya bila perintah dijalankan ulang */
-    scheduler_reap("t_tunggu");
-    scheduler_reap("t_hitung");
+    kprintf("Demo siklus status: 2 thread beda tugas, saling menunggu.\n");
+    kprintf("  hitung : menjumlahkan 1..%d, lalu membangunkan pesan\n", HITUNG_N);
+    kprintf("  pesan  : menampilkan teks, lalu MENUNGGU sampai hitung selesai\n");
 
-    sinyal_siap = 0;
-    hasil_hitung = 0;
-    id_tunggu = -1;
-    id_hitung = -1;
+    scheduler_reap("hitung");      /* buang catatan demo sebelumnya dari "ps" */
+    scheduler_reap("pesan");
 
-    kprintf("=== DEMO SIKLUS STATUS THREAD (2 THREAD) ===\n");
+    hasil_siap = 0;
+    id_main = thread_current_id();
+    demo_start_tick = timer_ticks();
 
-    id_tunggu = thread_create("t_tunggu", worker_tunggu);
-    if (id_tunggu < 0) {
-        kprintf("Gagal membuat t_tunggu (tabel thread penuh)\n");
+    int p = thread_create("pesan", task_pesan);
+    int h = thread_create("hitung", task_hitung);
+    if (p < 0 || h < 0) {
+        kprintf("Gagal membuat thread (tabel thread penuh).\n");
         return;
     }
-    kprintf("[init] t_tunggu dibuat (ID=%d): alur status NEW -> READY\n", id_tunggu);
+    id_pesan = (uint32_t)p;
+    id_hitung = (uint32_t)h;
 
-    id_hitung = thread_create("t_hitung", worker_hitung);
-    if (id_hitung < 0) {
-        kprintf("Gagal membuat t_tunggu/t_hitung (tabel thread penuh)\n");
-        return;
+    /* tunggu sampai kedua thread benar-benar TERMINATED */
+    while (thread_state_of(id_hitung) != THREAD_TERMINATED ||
+           thread_state_of(id_pesan)  != THREAD_TERMINATED) {
+        thread_yield();
+        __asm__ volatile ("sti; hlt");
     }
-    kprintf("[init] t_hitung dibuat (ID=%d): alur status NEW -> READY\n", id_hitung);
-
-    kprintf("Ketik 'ps' kapan saja untuk melihat status thread & context switch.\n");
+    papan_status();
+    kprintf("Selesai. Ketik 'ps' untuk melihat status akhir.\n");
 }

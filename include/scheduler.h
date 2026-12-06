@@ -58,7 +58,8 @@ uint32_t thread_current_id(void);   /* id thread yang sedang jalan (dipakai mute
 uint32_t thread_current_cpu_ticks(void);  /* tick CPU yang sudah dipakai thread yang sedang jalan */
 void     scheduler_dump(void);            /* untuk perintah "ps" */
 void     scheduler_reap(const char *name); /* hapus catatan thread TERMINATED bernama itu */
-
+thread_state_t thread_state_of(uint32_t id);
+const char    *thread_state_name(thread_state_t s);
 void     timer_init(uint32_t hz);
 uint32_t timer_ticks(void);
 void     timer_irq_handler(void);
