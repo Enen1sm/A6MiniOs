@@ -2,15 +2,15 @@
 #include "scheduler.h"
 
 /* ================================================================
- *  DEMO SIKLUS STATUS THREAD  ("thdemo")
+ * DEMO SIKLUS STATUS THREAD  ("thdemo")
  *
- *  Dua thread dengan tugas BERBEDA dan saling bergantung:
- *    hitung : menjumlahkan 1..HITUNG_N, lalu membangunkan pesan
- *    pesan  : menampilkan teks, lalu MENUNGGU (WAITING) sampai hitung selesai
+ * Dua thread dengan tugas BERBEDA dan saling bergantung:
+ *   hitung : menjumlahkan 1..HITUNG_N, lalu membangunkan pesan
+ *   pesan  : menampilkan teks, lalu MENUNGGU (WAITING) sampai hitung selesai
  *
- *  Setiap kejadian = satu baris tabel. Kolom HITUNG dan PESAN berisi
- *  status thread yang DIBACA dari tabel thread saat baris itu dicetak
- *  (bukan tulisan pura-pura).
+ * Setiap kejadian = satu baris tabel. Kolom HITUNG dan PESAN berisi
+ * status thread yang DIBACA dari tabel thread saat baris itu dicetak
+ * (bukan tulisan pura-pura).
  * ================================================================ */
 
 #define MS_PER_TICK  (1000 / TIMER_HZ)
@@ -32,7 +32,8 @@ static volatile uint32_t hasil_siap;
 static uint32_t id_hitung, id_pesan, demo_start_tick;
 
 static uint32_t ms_sejak_mulai(void) {
-    return (timer_ticks() - demo_start_tick) * MS_PER_TICK;
+    uint32_t dt = timer_ticks() - demo_start_tick;
+    return (uint32_t)(((uint64_t)dt * 1000u) / TIMER_HZ);
 }
 
 /* "bekerja" selama sekian ms WAKTU CPU thread ini (bukan waktu dinding) */
@@ -118,6 +119,7 @@ static void baris(uint8_t warna, const char *thread, const char *kejadian) {
 static void task_pesan(void) {
     char buf[W_KEJ + 1], *p;
 
+    demo_start_tick = timer_ticks();
     baris(C_PESAN, "pesan", "mulai berjalan");
     baris(C_PESAN, "pesan", "memanggil thread_block()");
 
@@ -167,7 +169,6 @@ void thread_demo_run(void) {
 
     hasil_siap = 0;
     id_hitung = id_pesan = thread_current_id();   /* sementara, sebelum thread dibuat */
-    demo_start_tick = timer_ticks();
 
     kepala();
 
